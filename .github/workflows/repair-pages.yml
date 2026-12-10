@@ -1,0 +1,36 @@
+name: Repair and publish V8
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack frontend
+        run: |
+          node -e 'const f=require("fs"),p=require("path"),c=require("crypto"),z=require("zlib"),h=b=>c.createHash("sha256").update(b).digest("hex");const s=f.readFileSync(".github/workflows/deploy.yml","utf8");const m=s.match(/[A-Za-z0-9+/=]{13696}/);if(!m)throw Error("Missing bundle");const b=Buffer.from(m[0],"base64");if(h(b)!=="6adebf36239fea49247c1ed4f61935199e91baad9bbd31ecd4da81992b5f1fab")throw Error("Bundle checksum");const r=z.brotliDecompressSync(b);if(h(r)!=="740b88762e76418586893c475fb762024ffbde8e978a2704839b6f412a804382")throw Error("Frontend checksum");const x=JSON.parse(r),names=["assets/app.js","assets/catalog.js","assets/style.css","index.html"];if(Object.keys(x).sort().join()!==names.join())throw Error("Unexpected files");for(const n of names)for(const t of [n,p.join("_site",n)]){f.mkdirSync(p.dirname(t),{recursive:true});f.writeFileSync(t,x[n],"utf8")}console.log("Verified four exact V8 files")'
+          node --check assets/app.js
+          node --check assets/catalog.js
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -- index.html assets/app.js assets/catalog.js assets/style.css
+          git diff --cached --quiet || (git commit -m "Import verified V8 frontend" && git push origin HEAD:main)
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
